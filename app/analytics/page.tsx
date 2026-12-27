@@ -1,0 +1,17 @@
+'use client';
+import { useState } from 'react';
+import { inr, LANG, mins, OUTCOME, REASON, Shell, usePoll } from '@/components/ui';
+import ev from '@/data/eval-results.json';
+type G = Record<string, { contacted: number; rescued: number; rto: number }>;
+const Bars = ({ g, names }: { g: G; names: Record<string, string> }) => <div className="bars">{Object.entries(g).sort((a, b) => b[1].contacted - a[1].contacted).map(([k, v]) => <div className="bar" key={k} title={`${names[k] ?? k}: ${v.rescued} rescued, ${v.rto} RTO, ${v.contacted} contacted`}><div className="row"><span>{names[k] ?? k}</span><span className="num muted"><b style={{ color: 'var(--ink)' }}>{Math.round((100 * v.rescued) / v.contacted)}%</b> ({v.rescued} of {v.contacted})</span></div><div className="track"><div className="fill" style={{ width: `${(100 * v.rescued) / v.contacted}%` }} /></div></div>)}{!Object.keys(g).length && <span className="muted">No conversations yet.</span>}</div>;
+export default function Analytics() {
+  const [evalToo, setEval] = useState(false);
+  const { data: m, error } = usePoll(`/api/ops/metrics${evalToo ? '?eval=1' : ''}`, 6000);
+  return <Shell><div className="head"><h1>Analytics</h1><span className="grow" /><label className="small" style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={evalToo} onChange={(e) => setEval(e.target.checked)} />Include automated test conversations</label></div>
+    {error && <div className="note err">{error}</div>}
+    <div className="tiles">{[['Contacted', m?.contacted], ['Rescued', m?.rescuedPct != null ? `${m.rescuedPct.toFixed(0)}%` : '–'], ['Median time to resolve', mins(m?.medianMinutes)], ['Cost per rescue', inr(m?.costPerRescue)], ['RTO freight avoided (est.)', inr(m?.savedInr)]].map(([l, v]) => <div className="card tile" key={l as string}><span>{l}</span><b className="num">{v ?? '–'}</b></div>)}</div>
+    <div className="grid2"><section className="card pad"><h2 style={{ marginBottom: 14 }}>Rescued, by failure reason</h2>{m && <Bars g={m.byReason} names={REASON} />}</section><section className="card pad"><h2 style={{ marginBottom: 14 }}>Rescued, by language</h2>{m && <Bars g={m.byLang} names={LANG} />}</section></div>
+    <div className="grid2"><section className="card tablewrap"><table><thead><tr><th>Outcome</th><th>Conversations</th></tr></thead><tbody>{m && Object.entries(m.outcomes as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([k, n]) => <tr key={k}><td>{OUTCOME[k] ?? k}</td><td className="num">{n}</td></tr>)}</tbody></table></section>
+      <section className="card pad"><h2>Offline test on the 300 sample conversations</h2><p className="muted small" style={{ margin: '4px 0 12px' }}>Run against a simulated TMS with 15% errors and 30% lost write responses. The rules were written using these samples, so expect real customers to score lower.</p><dl className="kv"><dt>Correct outcome</dt><dd>{ev.total}</dd>{Object.entries(ev.byLanguage).map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{LANG[k] ?? k}</dt><dd>{v}</dd></div>)}<dt>Messaging cost per rescue</dt><dd>₹{ev.costPerRescueInr}</dd></dl></section></div>
+    <p className="muted small">Rescued means the customer confirmed a new slot, address or online payment and the TMS accepted it. It doesn’t mean the parcel was delivered. Cost counts every outbound message at ₹0.136 plus any AI usage. Freight avoided assumes ₹175 per return.</p></Shell>;
+}
